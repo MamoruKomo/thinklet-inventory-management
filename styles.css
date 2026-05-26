@@ -116,7 +116,7 @@ main {
 
 .metrics {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 12px;
   margin-bottom: 18px;
 }
@@ -150,6 +150,12 @@ main {
   grid-template-columns: minmax(320px, 420px) minmax(0, 1fr);
   gap: 18px;
   align-items: start;
+}
+
+.main-column {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
 }
 
 .panel {
@@ -188,14 +194,16 @@ select {
 }
 
 .inventory-list,
-.request-list {
+.request-list,
+.check-list {
   display: grid;
   gap: 10px;
   padding: 12px;
 }
 
 .inventory-item,
-.request-item {
+.request-item,
+.check-item {
   display: grid;
   gap: 12px;
   padding: 14px;
@@ -285,6 +293,7 @@ select {
 @media (max-width: 900px) {
   .app-header,
   .workspace,
+  .main-column,
   .request-item {
     grid-template-columns: 1fr;
   }

@@ -37,6 +37,10 @@
           <span>発注中</span>
           <strong id="orderedCount">0</strong>
         </article>
+        <article>
+          <span>点検ログ</span>
+          <strong id="checkCount">0</strong>
+        </article>
       </section>
 
       <section class="workspace">
@@ -51,23 +55,33 @@
           <div id="inventoryList" class="inventory-list"></div>
         </aside>
 
-        <section class="panel requests-panel">
-          <div class="panel-heading row">
-            <div>
-              <h2>補充依頼</h2>
-              <p>THINKLETから届く想定の補充依頼を管理します。</p>
+        <div class="main-column">
+          <section class="panel checks-panel">
+            <div class="panel-heading">
+              <h2>在庫点検ログ</h2>
+              <p>THINKLETから転送されたカメラ確認結果を在庫数へ反映します。</p>
             </div>
-            <select id="statusFilter" aria-label="ステータスで絞り込み">
-              <option value="all">すべて</option>
-              <option value="pending">未処理</option>
-              <option value="approved">承認済み</option>
-              <option value="ordered">発注済み</option>
-              <option value="completed">完了</option>
-              <option value="rejected">却下</option>
-            </select>
-          </div>
-          <div id="requestList" class="request-list"></div>
-        </section>
+            <div id="checkList" class="check-list"></div>
+          </section>
+
+          <section class="panel requests-panel">
+            <div class="panel-heading row">
+              <div>
+                <h2>補充依頼</h2>
+                <p>THINKLETから届く想定の補充依頼を管理します。</p>
+              </div>
+              <select id="statusFilter" aria-label="ステータスで絞り込み">
+                <option value="all">すべて</option>
+                <option value="pending">未処理</option>
+                <option value="approved">承認済み</option>
+                <option value="ordered">発注済み</option>
+                <option value="completed">完了</option>
+                <option value="rejected">却下</option>
+              </select>
+            </div>
+            <div id="requestList" class="request-list"></div>
+          </section>
+        </div>
       </section>
     </main>
 
@@ -105,6 +119,17 @@
           <button type="button" data-status="completed">完了</button>
           <button type="button" data-status="rejected" class="secondary">却下</button>
         </div>
+      </article>
+    </template>
+
+    <template id="checkTemplate">
+      <article class="check-item">
+        <div class="item-title-row">
+          <h3></h3>
+          <span class="status-pill completed">反映済み</span>
+        </div>
+        <p class="meta"></p>
+        <p class="note"></p>
       </article>
     </template>
 

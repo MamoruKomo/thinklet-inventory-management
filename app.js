@@ -82,12 +82,15 @@ const initialRequests = [
 ];
 
 let state = loadState();
+importInventoryCheckFromUrl();
 
 const elements = {
   inventoryList: document.querySelector("#inventoryList"),
   requestList: document.querySelector("#requestList"),
+  checkList: document.querySelector("#checkList"),
   inventoryTemplate: document.querySelector("#inventoryTemplate"),
   requestTemplate: document.querySelector("#requestTemplate"),
+  checkTemplate: document.querySelector("#checkTemplate"),
   searchInput: document.querySelector("#searchInput"),
   statusFilter: document.querySelector("#statusFilter"),
   seedRequestButton: document.querySelector("#seedRequestButton"),
@@ -97,6 +100,7 @@ const elements = {
   urgentCount: document.querySelector("#urgentCount"),
   lowStockCount: document.querySelector("#lowStockCount"),
   orderedCount: document.querySelector("#orderedCount"),
+  checkCount: document.querySelector("#checkCount"),
 };
 
 elements.searchInput.addEventListener("input", render);
@@ -113,16 +117,23 @@ function loadState() {
     return {
       inventory: initialInventory,
       requests: initialRequests,
+      inventoryChecks: [],
     };
   }
 
   try {
-    return JSON.parse(saved);
+    const parsed = JSON.parse(saved);
+    return {
+      inventory: parsed.inventory ?? initialInventory,
+      requests: parsed.requests ?? initialRequests,
+      inventoryChecks: parsed.inventoryChecks ?? [],
+    };
   } catch {
     localStorage.removeItem(STORAGE_KEY);
     return {
       inventory: initialInventory,
       requests: initialRequests,
+      inventoryChecks: [],
     };
   }
 }
@@ -134,6 +145,7 @@ function saveState() {
 function render() {
   renderMetrics();
   renderInventory();
+  renderInventoryChecks();
   renderRequests();
   saveState();
 }
@@ -145,6 +157,7 @@ function renderMetrics() {
   ).length;
   elements.lowStockCount.textContent = state.inventory.filter((item) => item.stock <= item.threshold).length;
   elements.orderedCount.textContent = state.requests.filter((request) => request.status === "ordered").length;
+  elements.checkCount.textContent = state.inventoryChecks.length;
 }
 
 function renderInventory() {
@@ -221,6 +234,34 @@ function renderRequests() {
   }
 }
 
+function renderInventoryChecks() {
+  const checks = [...state.inventoryChecks]
+    .sort((a, b) => new Date(b.checkedAt) - new Date(a.checkedAt))
+    .slice(0, 6);
+
+  elements.checkList.replaceChildren();
+  if (checks.length === 0) {
+    elements.checkList.append(emptyMessage("まだ在庫点検結果はありません"));
+    return;
+  }
+
+  for (const check of checks) {
+    const item = findInventory(check.code);
+    const node = elements.checkTemplate.content.cloneNode(true);
+    const title = node.querySelector("h3");
+    const meta = node.querySelector(".meta");
+    const note = node.querySelector(".note");
+
+    title.textContent = `${item?.name ?? check.name ?? check.code}: ${check.observedCount}${item?.unit ?? "個"}`;
+    meta.textContent = `${formatDate(check.checkedAt)} / ${check.shelfHint ?? item?.shelf ?? "場所未設定"} / ${check.source ?? "THINKLET"}`;
+    note.textContent = check.visualLabel
+      ? `カメラ確認: ${check.visualLabel} ${Math.round((check.visualConfidence ?? 0) * 100)}%`
+      : "カメラ確認: ラベルなし";
+
+    elements.checkList.append(node);
+  }
+}
+
 function adjustStock(code, delta) {
   state.inventory = state.inventory.map((item) => {
     if (item.code !== code) {
@@ -267,6 +308,102 @@ function addDemoRequest() {
   render();
 }
 
+function importInventoryCheckFromUrl() {
+  const params = new URLSearchParams(window.location.search);
+  const rawPayload = params.get("inventoryCheck");
+  if (!rawPayload) {
+    return;
+  }
+
+  try {
+    const payload = JSON.parse(rawPayload);
+    applyInventoryCheckPayload(payload);
+    params.delete("inventoryCheck");
+    const nextQuery = params.toString();
+    const nextUrl = `${window.location.pathname}${nextQuery ? `?${nextQuery}` : ""}${window.location.hash}`;
+    window.history.replaceState({}, "", nextUrl);
+  } catch (error) {
+    console.warn("Failed to import inventory check payload", error);
+  }
+}
+
+function applyInventoryCheckPayload(payload) {
+  if (payload?.type !== "inventory_check" || !payload.code || !Number.isFinite(Number(payload.observedCount))) {
+    throw new Error("Invalid inventory check payload");
+  }
+
+  const observedCount = Math.max(0, Number(payload.observedCount));
+  const checkedAt = payload.checkedAtMs ? new Date(Number(payload.checkedAtMs)).toISOString() : new Date().toISOString();
+
+  ensureInventoryItem(payload, observedCount);
+  state.inventory = state.inventory.map((item) => {
+    if (item.code !== payload.code) {
+      return item;
+    }
+    return {
+      ...item,
+      stock: observedCount,
+    };
+  });
+
+  state.inventoryChecks.unshift({
+    id: crypto.randomUUID(),
+    code: payload.code,
+    name: payload.name,
+    category: payload.category,
+    shelfHint: payload.shelfHint,
+    observedCount,
+    visualLabel: payload.visualLabel,
+    visualConfidence: payload.visualConfidence,
+    latitude: payload.latitude,
+    longitude: payload.longitude,
+    source: payload.source ?? "THINKLET",
+    checkedAt,
+  });
+
+  const item = findInventory(payload.code);
+  if (item && observedCount <= item.threshold) {
+    addAutoReplenishmentRequest(item, observedCount, checkedAt);
+  }
+}
+
+function ensureInventoryItem(payload, observedCount) {
+  if (findInventory(payload.code)) {
+    return;
+  }
+
+  state.inventory.push({
+    code: payload.code,
+    name: payload.name ?? payload.code,
+    category: payload.category ?? "未登録備品",
+    shelf: payload.shelfHint ?? "転送元で確認",
+    stock: observedCount,
+    threshold: 1,
+    unit: "個",
+  });
+}
+
+function addAutoReplenishmentRequest(item, observedCount, checkedAt) {
+  const alreadyPending = state.requests.some(
+    (request) => request.code === item.code && ["pending", "approved", "ordered"].includes(request.status),
+  );
+  if (alreadyPending) {
+    return;
+  }
+
+  state.requests.unshift({
+    id: crypto.randomUUID(),
+    code: item.code,
+    quantity: Math.max(1, item.threshold - observedCount + 1),
+    urgent: observedCount === 0,
+    status: "pending",
+    requestedAt: checkedAt,
+    requester: "THINKLET-CHECK",
+    location: item.shelf,
+    note: `在庫点検で${observedCount}${item.unit}を確認。最低在庫 ${item.threshold}${item.unit}を下回りました。`,
+  });
+}
+
 function exportCsv() {
   const header = ["id", "code", "name", "quantity", "urgent", "status", "requestedAt", "requester", "location", "note"];
   const rows = state.requests.map((request) => {
@@ -301,6 +438,7 @@ function resetState() {
   state = {
     inventory: structuredClone(initialInventory),
     requests: structuredClone(initialRequests),
+    inventoryChecks: [],
   };
   render();
 }
